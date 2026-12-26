@@ -1,0 +1,598 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>로또 6/45 분석 리포트</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎱</text></svg>">
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<style>
+:root{--color-fg:#191919;--color-fg-muted:#666;--color-bg:#f6f6f4;--color-panel:#fff;--color-border-line:#e3e3e0;--color-bad:#c8322f;
+--font-anthropic-sans:-apple-system,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;--font-anthropic-serif:Georgia,"Noto Serif KR",serif;
+--cds-font-size-caption:12.5px;--cds-font-size-body:15px;--cds-font-size-heading:17px;--cds-font-size-title:28px;--cds-font-weight-medium:600;
+--cds-gap-xs:4px;--cds-gap-sm:8px;--cds-gap-md:14px;--cds-gap-lg:20px;--cds-gap-xl:28px;--cds-pad-xs:4px;--cds-pad-sm:8px;--cds-pad-lg:18px;--cds-radius:12px;
+--cds-chart-muted:#b4b4b0;--cds-chart-grid:#ececea;--cds-chart-axis:#c9c9c5;--cds-chart-reference:#7a7a76;--cds-text-secondary:#666;
+--cds-surface-popover:#fff;--cds-border:#ddd;--cds-shadow-popover:0 4px 14px rgba(0,0,0,.12);
+--s1:#257de0;--s2:#f47230;--s3:#00b894;--s4:#f2a600;--s5:#ee7fac}
+@media (prefers-color-scheme:dark){:root{--color-fg:#efefef;--color-fg-muted:#9c9c9c;--color-bg:#121212;--color-panel:#191919;--color-border-line:#2e2e2e;--color-bad:#eb6263;
+--cds-chart-muted:#5a5a58;--cds-chart-grid:#262626;--cds-chart-axis:#444;--cds-chart-reference:#8a8a86;--cds-text-secondary:#9c9c9c;--cds-surface-popover:#222;--cds-border:#3a3a3a;
+--s1:#338ced;--s2:#e76624;--s3:#00a888;--s4:#d28e05;--s5:#e24d8b}}
+body{margin:0;background:var(--color-bg);color:var(--color-fg);font-family:var(--font-anthropic-sans)}
+#dash-root{max-width:1100px;margin:0 auto;padding:24px 16px 60px}
+.lt .dash-select{font:inherit;padding:4px 8px;border-radius:8px;border:1px solid var(--color-border-line);background-color:var(--color-panel);color:var(--color-fg)}
+.lt [hidden]{display:none!important}
+.foot{color:var(--color-fg-muted);font-size:12.5px;margin-top:24px}
+</style>
+<script>
+// 대시보드 런타임을 대신하는 작은 shim: data/*.json·csv를 읽어 dash.data/draw/calc를 흉내 냄
+(function(){
+  const IDS = ['draws','freq','oddeven','sums','consec','prizes','pca','embed','anomaly','models','pick30','ablation','clustersil','clusterlab','clusterprof','hdbsum','era','mc','nextpick','unpop30']; const store = {}; const draws = {}; const calcs = {}; let ready = false;
+  for (const id of IDS) store[id] = {status:'loading', data:[]};
+  window.dash = {
+    colors: ['var(--s1)','var(--s2)','var(--s3)','var(--s4)','var(--s5)'],
+    data(id){ return store[id] || {status:'missing', data:[]}; },
+    calc(id, spec){ calcs[id] = spec; store[id] = {status:'loading', data:null}; },
+    loader(){}, onData(fn){ fn(); }, params(){ return {}; }, setParams(){}, resetParams(){}, setLink(){}, refresh(){},
+    draw(name, fn){
+      if (fn) { draws[name] = fn; return; }
+      if (!ready || !draws[name]) return;
+      for (const el of document.querySelectorAll(`[data-draw="${name}"]`)) { try { draws[name](el); } catch (e) { console.error(name, e); } }
+    },
+  };
+  function runAll(){ for (const n of Object.keys(draws)) dash.draw(n); }
+  async function load(){
+    await Promise.all(IDS.map(async (id) => {
+      try {
+        if (id === 'draws') { const t = await (await fetch('data/draws.csv')).text(); store[id] = {status:'ok', data:d3.csvParse(t)}; }
+        else { const j = await (await fetch(`data/${id}.json`)).json(); store[id] = {status:'ok', data:j.rows}; }
+      } catch (e) { store[id] = {status:'error', data:[]}; }
+    }));
+    for (const [id, spec] of Object.entries(calcs)) {
+      const ins = spec.inputs.map((i) => store[i]);
+      store[id] = ins.every((s) => s.status === 'ok') ? {status:'ok', data:spec.fn(...ins.map((s) => s.data))} : {status:'error', data:null};
+    }
+    ready = true; runAll();
+    let w = innerWidth; addEventListener('resize', () => { if (Math.abs(innerWidth - w) > 8) { w = innerWidth; runAll(); } });
+  }
+  document.addEventListener('DOMContentLoaded', load);
+})();
+</script>
+</head><body><div id="dash-root">
+<style>
+.lt{display:flex;flex-direction:column;gap:var(--cds-gap-xl);font-family:var(--font-anthropic-sans);color:var(--color-fg)}
+.lt h1{font:400 var(--cds-font-size-title)/1.2 var(--font-anthropic-serif);margin:0}
+.lt h2{font-size:var(--cds-font-size-heading);font-weight:var(--cds-font-weight-medium);margin:0 0 var(--cds-gap-xs)}
+.lt p{margin:0}
+.lt .muted{color:var(--color-fg-muted);font-size:var(--cds-font-size-caption)}
+.lt .lead{font-size:var(--cds-font-size-body);max-width:60em}
+.lt .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:var(--cds-gap-md)}
+.lt .card{background:var(--color-panel);border:1px solid var(--color-border-line);border-radius:var(--cds-radius);padding:var(--cds-pad-lg);display:flex;flex-direction:column;gap:var(--cds-gap-sm);min-width:0}
+.lt .big{font:400 var(--cds-font-size-title)/1.1 var(--font-anthropic-serif);font-variant-numeric:tabular-nums}
+.lt .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:var(--cds-gap-md)}
+.lt .chart{position:relative;width:100%;min-height:220px}
+.lt .chart.tall{min-height:400px}
+.lt .chart svg{display:block;width:100%;overflow:visible}
+.lt .chart text{fill:var(--cds-text-secondary);font-size:var(--cds-font-size-caption);font-family:var(--font-anthropic-sans)}
+.lt .tip{position:absolute;pointer-events:none;background:var(--cds-surface-popover);border:1px solid var(--cds-border);box-shadow:var(--cds-shadow-popover);border-radius:var(--cds-radius);padding:var(--cds-pad-xs) var(--cds-pad-sm);font-size:var(--cds-font-size-caption);white-space:nowrap;z-index:2}
+.lt .legend{display:flex;gap:var(--cds-gap-md);flex-wrap:wrap;font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);align-items:center}
+.lt .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.lt .sw.line{height:2px;width:14px;border-radius:0;vertical-align:3px}
+.lt .row{display:flex;gap:var(--cds-gap-md);align-items:center;flex-wrap:wrap}
+.lt table{border-collapse:collapse;width:100%;font-size:var(--cds-font-size-body);font-variant-numeric:tabular-nums}
+.lt th,.lt td{text-align:left;padding:var(--cds-pad-xs) var(--cds-pad-sm);border-bottom:1px solid var(--color-border-line)}
+.lt th{font-weight:var(--cds-font-weight-medium);color:var(--color-fg-muted);font-size:var(--cds-font-size-caption)}
+.lt td.num,.lt th.num{text-align:right}
+.lt .tw{overflow-x:auto}
+.lt .fail{color:var(--color-bad);font-size:var(--cds-font-size-caption)}
+.lt details summary{cursor:pointer;color:var(--color-fg-muted)}
+.lt .panelt{font-size:var(--cds-font-size-caption);color:var(--color-fg-muted);margin-bottom:var(--cds-gap-xs)}
+</style>
+
+<div class="lt">
+  <header id="top">
+    <h1>로또 6/45, 16가지 방법으로 예측해도 무작위와 같았다</h1>
+    <p class="lead" data-read lang="ko" style="margin-top:var(--cds-gap-sm)">1회부터 <b data-draw="lastround" data-source="draws" data-field="round">—</b>회까지 당첨번호를 16가지 방법(빈도 규칙, 군집, 신경망, Tree 계열, LSTM·트랜스포머)으로 예측하고 4가지 방법으로 군집화해 보니, 다음 회차 6개 중 평균 <b data-draw="minavg" data-source="summary" data-field="min" data-row="0">—</b>~<b data-draw="maxavg" data-source="summary" data-field="max" data-row="0">—</b>개를 맞혔어요. 무작위로 골라도 기대값이 0.8개라서, <b data-draw="inside" data-source="summary" data-field="inside" data-row="0">—</b>개 방법이 오차 범위 안에서 무작위와 같았어요.</p>
+  </header>
+
+  <div class="tiles">
+    <div class="card" id="tile-first" data-embeddable>
+      <span class="muted">1등 당첨 확률</span>
+      <span class="big"><span>1 / </span><span data-draw="firstodds" data-source="prizes" data-field="one_in" data-where="rank=1%EB%93%B1">—</span></span>
+      <span class="muted">45개 중 6개를 고르는 조합 수만큼</span>
+    </div>
+    <div class="card" id="tile-best" data-embeddable>
+      <span class="muted">가장 잘 맞힌 방법</span>
+      <span class="big" data-draw="bestname" data-source="summary" data-field="best" data-row="0">—</span>
+      <span class="muted">평균 <span data-draw="bestavg" data-source="summary" data-field="max" data-row="0">—</span>개 · 무작위 기대값 0.8개</span>
+    </div>
+    <div class="card" id="tile-pca" data-embeddable>
+      <span class="muted">PCA 첫 두 축이 설명하는 비율</span>
+      <span class="big"><span data-draw="pcareal" data-source="pcasum" data-field="real" data-row="0">—</span>%</span>
+      <span class="muted">무작위 번호는 <span data-draw="pcarand" data-source="pcasum" data-field="random" data-row="0">—</span>%. 구조가 있으면 훨씬 커져요</span>
+    </div>
+  </div>
+
+  <section class="card" id="ai-summary" data-embeddable>
+    <h2>AI 분석 요약</h2>
+    <div class="tw">
+      <table>
+        <thead><tr><th>분석</th><th>쓴 방법</th><th>무엇을 봤나</th><th>결과</th></tr></thead>
+        <tbody>
+          <tr><td>비지도학습</td><td>PCA, t-SNE, UMAP, Isolation Forest</td><td>번호 조합에 숨은 축이나 모양이 있나</td><td>실제와 무작위 추첨이 구별되지 않음</td></tr>
+          <tr><td>군집화</td><td>k-평균, 계층 군집, 가우시안 혼합, HDBSCAN</td><td>비슷한 회차끼리 묶이나</td><td>실루엣 점수가 0에 가깝고 무작위와 같음</td></tr>
+          <tr><td>머신러닝</td><td>로지스틱 회귀, MLP, 랜덤 포레스트, 엑스트라 트리, XGBoost, LightGBM</td><td>직전 10회로 다음 회차를 맞히나</td><td>평균 0.78~0.83개, 무작위 기대값 0.8개와 같음</td></tr>
+          <tr><td>딥러닝</td><td>LSTM, 트랜스포머, VAE (PyTorch)</td><td>직전 20회의 순서에서 패턴을 찾나</td><td>평균 0.76~0.80개, 무작위와 같음</td></tr>
+          <tr><td>학습 조건 실험</td><td>행 제거, 열 제거, 이상치 제거</td><td>데이터를 다듬으면 나아지나</td><td>어느 조건도 무작위를 넘지 못함</td></tr>
+          <tr><td>시기별 편향</td><td>50·100·250회 구간 카이제곱</td><td>추첨기 버릇이 생긴 시기가 있나</td><td>편향 구간 0개</td></tr>
+          <tr><td>가상 추첨</td><td>무작위 추첨 100만 번</td><td>AI 번호가 실제로 더 잘 맞나</td><td>AI·무작위·비인기 조합 모두 평균 0.80개</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p class="muted">결론: 당첨번호는 어떤 AI로도 무작위와 구별되지 않았어요. 바꿀 수 있는 건 당첨 확률이 아니라, 남들이 덜 고르는 조합으로 당첨 시 상금을 나눌 사람을 줄이는 것뿐이에요.</p>
+  </section>
+
+  <section class="card" id="models" data-embeddable>
+    <h2>16가지 방법으로 다음 회차 맞히기</h2>
+    <p class="muted">601회부터 매 회차, 그 전 회차까지만 보고 6개를 골라 다음 회차와 비교했어요. 점은 평균 맞힌 개수, 가로선은 95% 신뢰구간, 세로 점선은 무작위 기대값 0.8개예요.</p>
+    <div class="legend"><span><span class="sw" style="background:var(--cds-chart-muted)"></span>기준(무작위)</span><span><span class="sw" data-legend="0"></span>빈도 규칙</span><span><span class="sw" data-legend="1"></span>비지도학습</span><span><span class="sw" data-legend="2"></span>지도학습</span><span><span class="sw" data-legend="3"></span>Tree 계열</span><span><span class="sw" data-legend="4"></span>딥러닝 시계열</span></div>
+    <div class="chart tall" data-draw="modelchart" data-source="models" role="img" aria-label="16가지 예측 방법의 다음 회차 평균 맞힌 개수와 신뢰구간"></div>
+    <div class="tw">
+      <table data-source="models" data-row-key="model">
+        <thead><tr><th data-field="model">방법</th><th data-field="family">종류</th><th class="num" data-field="avg_hits">평균 맞힌 개수</th><th class="num" data-field="ci_lo">95% 하한</th><th class="num" data-field="ci_hi">95% 상한</th><th class="num" data-field="hit3_pct">3개 이상(5등 이상) %</th><th class="num" data-field="n">시험 회차</th></tr></thead>
+        <tbody data-draw="modeltable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" id="maps" data-embeddable>
+    <h2>번호 조합을 2차원 지도로 펼치면</h2>
+    <p class="muted">회차마다 45칸(뽑힌 번호 1, 아니면 0)을 2차원에 펼쳤어요. 왼쪽은 실제 당첨번호, 오른쪽은 컴퓨터가 만든 무작위 추첨이에요. 진할수록 최근 회차예요.</p>
+    <div class="row">
+      <label class="muted" for="embmeth">방법</label>
+      <select class="dash-select" id="embmeth" aria-label="차원 축소 방법"><option value="PCA">PCA</option><option value="t-SNE">t-SNE</option><option value="UMAP" selected>UMAP</option></select>
+    </div>
+    <div class="grid2">
+      <div><div class="panelt">실제 당첨번호</div><div class="chart" data-draw="embreal" data-source="embed" role="img" aria-label="실제 당첨번호의 2차원 지도"></div></div>
+      <div><div class="panelt">무작위 추첨</div><div class="chart" data-draw="embrand" data-source="embed" role="img" aria-label="무작위 추첨의 2차원 지도"></div></div>
+    </div>
+  </section>
+
+  <section class="card" id="clusters" data-embeddable>
+    <h2>군집화: 실제 당첨번호에도 군집은 없었다</h2>
+    <p class="muted">회차를 k-평균, 계층 군집, 가우시안 혼합, HDBSCAN으로 묶어 봤어요. 실루엣 점수는 1에 가까울수록 군집이 뚜렷하고 0이면 없다는 뜻이에요. 실제 당첨번호(<b data-draw="silreal" data-source="silbest" data-field="real" data-row="0">—</b>)와 무작위 추첨(<b data-draw="silrand" data-source="silbest" data-field="random" data-row="0">—</b>)이 같은 수준이에요.</p>
+    <div class="grid2">
+      <div>
+        <div class="panelt">k-평균 군집 수별 실루엣 점수</div>
+        <div class="legend"><span><span class="sw line" data-legend="0"></span>실제</span><span><span class="sw line" data-legend="1"></span>무작위 (5번 평균)</span><span><span class="sw line" data-legend="2"></span>실제, 계층 군집</span></div>
+        <div class="chart" data-draw="silchart" data-source="clustersil" role="img" aria-label="군집 수 2~10에서 실제와 무작위의 실루엣 점수"></div>
+      </div>
+      <div>
+        <div class="row"><span class="panelt" style="margin:0">UMAP 지도 위 군집</span>
+          <select class="dash-select" id="clmeth" aria-label="군집 방법"><option value="kmeans">k-평균 (5개)</option><option value="hdbscan">HDBSCAN</option></select></div>
+        <div class="legend" data-legend-for="kmeans"><span><span class="sw" data-legend="0"></span>군집 1</span><span><span class="sw" data-legend="1"></span>군집 2</span><span><span class="sw" data-legend="2"></span>군집 3</span><span><span class="sw" data-legend="3"></span>군집 4</span><span><span class="sw" data-legend="4"></span>군집 5</span></div>
+        <div class="legend" data-legend-for="hdbscan" hidden><span><span class="sw" data-legend="0"></span>어느 군집에 묶임</span><span><span class="sw" style="background:var(--cds-chart-muted)"></span>군집 없음(잡음)</span></div>
+        <div class="chart" data-draw="clmap" data-source="embed clusterlab" role="img" aria-label="UMAP 2차원 지도에 군집 색을 입힌 그림"></div>
+      </div>
+    </div>
+    <p class="muted">HDBSCAN은 밀도가 높은 곳만 군집으로 잡아요. 실제는 <b data-draw="hdbreal" data-source="hdbsum" data-field="noise_pct" data-where="kind=%EC%8B%A4%EC%A0%9C">—</b>%, 무작위는 <b data-draw="hdbrand" data-source="hdbsum" data-field="noise_pct" data-where="kind=%EB%AC%B4%EC%9E%91%EC%9C%84">—</b>%가 어느 군집에도 속하지 않았어요. 아래 표는 k-평균 5개 군집의 특징이에요. 군집마다 자주 나온 번호가 다르지만, 무작위 데이터를 묶어도 이 정도 차이는 생겨요.</p>
+    <div class="tw">
+      <table data-source="clusterprof" data-row-key="cluster">
+        <thead><tr><th data-field="cluster">군집</th><th class="num" data-field="size">회차 수</th><th data-field="top_numbers">자주 나온 번호</th><th class="num" data-field="top_share_pct">그 번호 출현율 %</th><th class="num" data-field="avg_sum">평균 합</th><th class="num" data-field="low_share_pct">1~23번 비율 %</th></tr></thead>
+        <tbody data-draw="cltable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="grid2">
+    <section class="card" id="pcavar" data-embeddable>
+      <h2>PCA 주성분별 설명력</h2>
+      <p class="muted">숨은 구조가 있으면 1번 성분이 튀어요. 실제와 무작위 모두 구조가 없을 때의 2.3% 근처에 붙어 있어요.</p>
+      <div class="legend"><span><span class="sw line" data-legend="0"></span>실제</span><span><span class="sw line" data-legend="1"></span>무작위</span><span><span class="sw line" style="background:var(--cds-chart-reference)"></span>구조 없을 때</span></div>
+      <div class="chart" data-draw="pcachart" data-source="pca" role="img" aria-label="PCA 주성분 1~10의 설명력, 실제와 무작위 비교"></div>
+    </section>
+    <section class="card" id="freq" data-embeddable>
+      <h2>번호별 나온 횟수</h2>
+      <p class="muted">점선이 기대값이에요. 가장 많이 나온 <b data-draw="freqmax" data-source="freqsum" data-field="max_number" data-row="0">—</b>번과 가장 적게 나온 <b data-draw="freqmin" data-source="freqsum" data-field="min_number" data-row="0">—</b>번의 차이도 공정한 추첨에서 흔히 생기는 수준이에요.</p>
+      <div class="chart" data-draw="freqchart" data-source="freq" role="img" aria-label="번호 1~45별 당첨 횟수와 기대값"></div>
+    </section>
+  </div>
+
+  <h2 id="extra" style="margin-bottom:calc(-1 * var(--cds-gap-md))">흔히 말하는 "규칙"을 이론값과 비교하면</h2>
+  <div class="grid2">
+    <section class="card" id="oddeven" data-embeddable>
+      <h2>홀짝 비율 (홀:짝)</h2>
+      <p class="muted">홀3:짝3이 가장 많은 건 그런 조합이 원래 가장 많아서예요. 실제가 이론과 거의 겹쳐요.</p>
+      <div class="legend"><span><span class="sw" data-legend="0"></span>실제</span><span><span class="sw" data-legend="1"></span>이론값</span></div>
+      <div class="chart" data-draw="oechart" data-source="oddeven" role="img" aria-label="홀짝 비율별 실제와 이론 비율"></div>
+    </section>
+    <section class="card" id="sums" data-embeddable>
+      <h2>6개 번호의 합</h2>
+      <p class="muted">합이 100~170 사이가 많은 것도 조합 수 때문이에요. 이론값은 814만 개 조합을 전부 센 값이에요.</p>
+      <div class="legend"><span><span class="sw" data-legend="0"></span>실제</span><span><span class="sw" data-legend="1"></span>이론값</span></div>
+      <div class="chart" data-draw="sumchart" data-source="sums" role="img" aria-label="번호 합 구간별 실제와 이론 비율"></div>
+    </section>
+    <section class="card" id="consec" data-embeddable>
+      <h2>연속 번호가 나오는 회차</h2>
+      <p class="muted">"연속 번호는 잘 안 나온다"와 달리 절반 넘는 회차에 있어요.</p>
+      <div class="tw">
+        <table data-source="consec" data-row-key="label">
+          <thead><tr><th data-field="label">구분</th><th class="num" data-field="actual_pct">실제 %</th><th class="num" data-field="theory_pct">이론 %</th></tr></thead>
+          <tbody data-draw="consectable"></tbody>
+        </table>
+      </div>
+    </section>
+    <section class="card" id="prizes" data-embeddable>
+      <h2>등수별 당첨 확률</h2>
+      <div class="tw">
+        <table data-source="prizes" data-row-key="rank">
+          <thead><tr><th data-field="rank">등수</th><th data-field="condition">조건</th><th class="num" data-field="one_in">확률 (1 / N)</th></tr></thead>
+          <tbody data-draw="prizetable"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <section class="card" id="anomaly" data-embeddable>
+    <h2>가장 튀는 회차 (Isolation Forest)</h2>
+    <p class="muted">이상 탐지로 1255회 중 가장 특이한 조합 8개를 골랐어요. 1255개 중 상위 8개라 무작위 추첨과 비교해도 99% 안팎이 나오는 게 정상이고, 99.9%를 넘는 회차는 없었어요. 튀는 회차를 학습에서 빼 봐도 예측은 나아지지 않았어요(아래 "학습 데이터를 바꿔도 같았다").</p>
+    <div class="tw">
+      <table data-source="anomaly" data-row-key="round">
+        <thead><tr><th data-field="round">회차</th><th data-field="numbers">번호</th><th class="num" data-field="score">이상 점수</th><th class="num" data-field="pct_rank">무작위에서 이보다 덜 튀는 비율 %</th></tr></thead>
+        <tbody data-draw="anotable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" id="ablation" data-embeddable>
+    <h2>학습 데이터를 바꿔도 같았다</h2>
+    <p class="muted">같은 시험 회차(602회~)에서 학습 조건만 바꿨어요. 모든 회차로 학습, 행 제거(최근 300회만), 열 제거(입력을 직전 1회로 줄임), 이상치 제거(Isolation Forest로 튀는 회차 5%를 학습에서 뺌). 점선이 무작위 기대값 0.8개예요.</p>
+    <div class="legend"><span><span class="sw" data-legend="0"></span>모든 회차</span><span><span class="sw" data-legend="1"></span>행 제거</span><span><span class="sw" data-legend="2"></span>열 제거</span><span><span class="sw" data-legend="3"></span>이상치 제거</span></div>
+    <div class="chart tall" data-draw="ablchart" data-source="ablation" role="img" aria-label="학습 조건별, 모델별 평균 맞힌 개수"></div>
+    <div class="tw">
+      <table data-source="ablation" data-row-key="key">
+        <thead><tr><th data-field="model">모델</th><th data-field="condition">학습 조건</th><th class="num" data-field="avg_hits">평균 맞힌 개수</th><th class="num" data-field="ci_lo">95% 하한</th><th class="num" data-field="ci_hi">95% 상한</th></tr></thead>
+        <tbody data-draw="abltable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <div class="grid2">
+    <section class="card" id="era" data-embeddable>
+      <h2>시기별 편향 검사</h2>
+      <p class="muted">회차를 구간으로 나눠 번호가 한쪽으로 쏠린 시기(p&lt;0.05)가 있는지 봤어요. "구간 간 차이 p"가 작을수록 시기마다 경향이 달랐다는 뜻인데, 모두 컸어요.</p>
+      <div class="tw"><table data-source="era" data-row-key="window">
+        <thead><tr><th data-field="window">나누기</th><th class="num" data-field="segments">구간 수</th><th class="num" data-field="sig_segments">쏠린 구간</th><th class="num" data-field="random_avg">무작위였다면</th><th class="num" data-field="homog_p">구간 간 차이 p</th></tr></thead>
+        <tbody data-draw="eratable"></tbody></table></div>
+    </section>
+    <section class="card" id="mc" data-embeddable>
+      <h2>무작위 추첨 100만 번 시뮬레이션</h2>
+      <p class="muted">같은 30세트로 가상 추첨 100만 번을 해 봤어요. 어떻게 골라도 결과가 같아요.</p>
+      <div class="tw"><table data-source="mc" data-row-key="strategy">
+        <thead><tr><th data-field="strategy">고르는 방법</th><th class="num" data-field="avg_hits">평균 맞힌 개수</th><th class="num" data-field="hit3_pct">3개 이상 %</th><th class="num" data-field="hit4_pct">4개 이상 %</th></tr></thead>
+        <tbody data-draw="mctable"></tbody></table></div>
+    </section>
+  </div>
+
+  <section class="card" id="nextpick" data-embeddable>
+    <h2>모델별 다음 회차 예측 번호</h2>
+    <p class="muted">1~1255회 전체로 학습한 각 모델이 확률이 가장 높다고 본 6개예요. 모델마다 전부 다르게 나오는 것도 진짜 패턴이 없다는 신호예요.</p>
+    <div class="tw"><table data-source="nextpick" data-row-key="model">
+      <thead><tr><th data-field="model">모델</th><th data-field="numbers">번호</th><th class="num" data-field="target_round">대상 회차</th></tr></thead>
+      <tbody data-draw="nexttable"></tbody></table></div>
+  </section>
+
+  <section class="card" id="picks" data-embeddable>
+    <h2>다음 회차 참고 번호 30세트</h2>
+    <p class="muted">전체 회차로 학습한 로지스틱 회귀·XGBoost·LightGBM·LSTM의 번호별 확률을 평균 내고, 그 확률대로 뽑았어요. 위 백테스트처럼 이 확률은 무작위와 구별되지 않아서, 당첨 확률은 아무 번호나 고른 것과 같아요.</p>
+    <div class="tw">
+      <table data-source="pick30" data-row-key="set">
+        <thead><tr><th data-field="set">세트</th><th data-field="numbers">번호</th><th class="num" data-field="target_round">대상 회차</th></tr></thead>
+        <tbody data-draw="picktable"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="card" id="unpop" data-embeddable>
+    <h2>비인기 무작위 30세트</h2>
+    <p class="muted">완전 무작위로 뽑되 생일 번호(1~31)만 있는 조합, 3연속, 등차, 한 구간 몰림을 뺐어요. 당첨 확률은 같지만, 1등이 되면 나눠 받을 사람이 적을 가능성이 커요.</p>
+    <div class="tw"><table data-source="unpop30" data-row-key="set">
+      <thead><tr><th data-field="set">세트</th><th data-field="numbers">번호</th></tr></thead>
+      <tbody data-draw="unptable"></tbody></table></div>
+  </section>
+
+  <details>
+    <summary>방법과 데이터 설명</summary>
+    <div class="muted" data-read lang="ko" style="margin-top:var(--cds-gap-sm);display:flex;flex-direction:column;gap:var(--cds-gap-xs)">
+      <p>당첨번호는 공개 저장소(Utopia-ZEN/hotnumber)에서 받았고, 다른 공개 저장소(happylie/lotto_data)의 1~1204회와 대조했어요. 1070회와 1071회의 순서만 서로 달랐어요.</p>
+      <p>빈도 규칙: 지금까지 가장 많이(적게) 나온 6개, 최근 50회에서 가장 많이 나온 6개. 비지도학습: k-평균·가우시안 혼합으로 회차를 8개 군집으로 묶고, 마지막 회차의 군집 다음에 자주 오던 군집의 중심에서 6개를 골라요. HDBSCAN은 밀도 기반 군집, VAE는 회차를 4차원 잠재공간으로 압축했다가 최근 10회의 평균을 복원해 확률 상위 6개를 골라요. 지도학습과 Tree 계열(랜덤 포레스트, 엑스트라 트리, XGBoost, LightGBM): 직전 10회를 입력으로 다음 회차의 45개 번호 확률을 배워 상위 6개를 골라요. LSTM과 트랜스포머는 직전 20회를 순서대로 읽어요. 모델은 25회마다 그때까지의 데이터로 다시 학습했어요.</p>
+      <p>무작위 6개를 고르면 다음 회차에서 평균 6×6/45 = 0.8개를 맞혀요. 신뢰구간이 0.8을 포함하면 무작위와 구별되지 않는다는 뜻이에요.</p>
+    </div>
+  </details>
+</div>
+
+<script>
+// 계산: 모델 요약, PCA 첫 두 축 합, 빈도 최대·최소
+dash.calc('summary', {
+  inputs: ['models'], title: '예측 방법 요약',
+  description: '16가지 방법 중 평균 맞힌 개수의 최솟값·최댓값, 최고 방법, 신뢰구간이 0.8을 포함하는 방법 수',
+  fn: (models) => {
+    const ms = models.map((r) => ({ ...r, avg: +r.avg_hits, lo: +r.ci_lo, hi: +r.ci_hi }));
+    const best = ms.reduce((a, b) => (b.avg > a.avg ? b : a));
+    return [{ min: d3.min(ms, (r) => r.avg), max: best.avg, best: best.model, inside: ms.filter((r) => r.lo <= 0.8 && r.hi >= 0.8).length, total: ms.length }];
+  },
+});
+dash.calc('pcasum', {
+  inputs: ['pca'], title: 'PCA 첫 두 축 설명력 합', description: '1번과 2번 주성분 설명력(%)의 합',
+  fn: (pca) => { const r = pca.filter((x) => +x.component <= 2); return [{ real: +d3.sum(r, (x) => +x.real_pct).toFixed(2), random: +d3.sum(r, (x) => +x.random_pct).toFixed(2) }]; },
+});
+dash.calc('freqsum', {
+  inputs: ['freq'], title: '가장 많이·적게 나온 번호', description: '당첨 횟수가 가장 많은 번호와 가장 적은 번호',
+  fn: (freq) => { const s = [...freq].sort((a, b) => +b.count - +a.count); return [{ max_number: +s[0].number, min_number: +s[s.length - 1].number }]; },
+});
+
+// 범례 색
+for (const el of document.querySelectorAll('[data-legend]')) el.style.background = dash.colors[+el.dataset.legend];
+for (const el of document.querySelectorAll('.lt .sw.line[data-legend]')) el.style.background = dash.colors[+el.dataset.legend];
+
+const fmt = d3.format(',');
+const one = (id, field, f = (v) => v) => (el) => {
+  const s = dash.data(id);
+  if (s.status !== 'ok' || !s.data.length) { el.textContent = s.status === 'error' ? '불러오지 못함' : '—'; return; }
+  el.textContent = f(s.data[0][field]);
+};
+dash.draw('lastround', (el) => { const s = dash.data('draws'); el.textContent = s.status === 'ok' && s.data.length ? d3.max(s.data, (r) => +r.round) : '—'; });
+dash.draw('minavg', one('summary', 'min', (v) => (+v).toFixed(2)));
+dash.draw('maxavg', one('summary', 'max', (v) => (+v).toFixed(2)));
+dash.draw('bestavg', one('summary', 'max', (v) => (+v).toFixed(2)));
+dash.draw('bestname', one('summary', 'best'));
+dash.draw('inside', (el) => { const s = dash.data('summary'); el.textContent = s.status === 'ok' && s.data.length ? `${s.data[0].total}개 중 ${s.data[0].inside}` : '—'; });
+dash.draw('pcareal', one('pcasum', 'real'));
+dash.draw('pcarand', one('pcasum', 'random'));
+dash.draw('freqmax', one('freqsum', 'max_number'));
+dash.draw('freqmin', one('freqsum', 'min_number'));
+dash.draw('firstodds', (el) => {
+  const s = dash.data('prizes');
+  const r = s.status === 'ok' ? s.data.find((x) => x.rank === '1등') : null;
+  el.textContent = r ? fmt(+r.one_in) : '—';
+});
+
+// 공통: 실패 표시, 툴팁
+function failed(el, ids) {
+  const st = ids.map((i) => dash.data(i).status);
+  if (st.includes('error')) { el.replaceChildren(Object.assign(document.createElement('p'), { className: 'fail', textContent: '이 차트의 데이터를 불러오지 못했어요.' })); return true; }
+  if (st.some((x) => x !== 'ok')) { el.replaceChildren(); return true; }
+  return false;
+}
+function tipper(el) {
+  const tip = document.createElement('div'); tip.className = 'tip'; tip.hidden = true; el.append(tip);
+  return {
+    show(ev, html) {
+      tip.replaceChildren(...html.map((t, i) => { const d = document.createElement('div'); d.textContent = t; if (i === 0) d.style.fontWeight = 'var(--cds-font-weight-medium)'; return d; }));
+      tip.hidden = false;
+      const b = el.getBoundingClientRect(); let x = ev.clientX - b.left + 12, y = ev.clientY - b.top + 12;
+      if (x + tip.offsetWidth > b.width) x = ev.clientX - b.left - tip.offsetWidth - 12;
+      tip.style.left = Math.max(0, x) + 'px'; tip.style.top = y + 'px';
+    },
+    hide() { tip.hidden = true; },
+  };
+}
+const famColor = (f) => (f === '기준' ? 'var(--cds-chart-muted)' : dash.colors[{ '빈도 규칙': 0, '비지도학습': 1, '지도학습': 2, 'Tree 계열': 3, '딥러닝 시계열': 4 }[f] ?? 0]);
+
+// 모델 비교
+dash.draw('modelchart', (el) => {
+  if (failed(el, ['models'])) return;
+  const rows = [...dash.data('models').data].map((r) => ({ ...r, avg: +r.avg_hits, lo: +r.ci_lo, hi: +r.ci_hi })).sort((a, b) => b.avg - a.avg);
+  el.replaceChildren();
+  const W = el.clientWidth, rowH = 36, H = rows.length * rowH + 34;
+  const svg = d3.select(el).append('svg').attr('height', H).attr('role', 'img').attr('aria-label', '방법별 평균 맞힌 개수');
+  const tmp = svg.append('g'); let lw = 0;
+  rows.forEach((r) => { const t = tmp.append('text').text(r.model); lw = Math.max(lw, t.node().getComputedTextLength()); });
+  tmp.remove();
+  const m = { l: lw + 14, r: 46, t: 6, b: 28 };
+  const x = d3.scaleLinear().domain([Math.min(0.6, d3.min(rows, (r) => r.lo) - 0.02), Math.max(1.0, d3.max(rows, (r) => r.hi) + 0.02)]).range([m.l, W - m.r]);
+  const y = (i) => m.t + i * rowH + rowH / 2;
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(W < 500 ? 4 : 8).tickSize(-(H - m.b - m.t))).call((g) => { g.select('.domain').remove(); g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'); });
+  svg.append('line').attr('x1', x(0.8)).attr('x2', x(0.8)).attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-reference)').style('stroke-width', 1.5).style('stroke-dasharray', '4 3');
+  svg.append('text').attr('x', x(0.8) + 4).attr('y', m.t + 10).text('무작위 기대값 0.8');
+  const tip = tipper(el);
+  const g = svg.selectAll('.r').data(rows).join('g').attr('class', 'r');
+  g.append('text').attr('x', m.l - 10).attr('y', (r, i) => y(i) + 4).attr('text-anchor', 'end').style('fill', 'var(--color-fg)').text((r) => r.model);
+  g.append('line').attr('x1', (r) => x(r.lo)).attr('x2', (r) => x(r.hi)).attr('y1', (r, i) => y(i)).attr('y2', (r, i) => y(i)).style('stroke', (r) => famColor(r.family)).style('stroke-width', 2).style('stroke-linecap', 'round');
+  g.append('circle').attr('cx', (r) => x(r.avg)).attr('cy', (r, i) => y(i)).attr('r', 6).style('fill', (r) => famColor(r.family)).style('stroke', 'var(--color-panel)').style('stroke-width', 2);
+  g.append('text').attr('x', (r) => x(r.hi) + 6).attr('y', (r, i) => y(i) + 4).text((r) => r.avg.toFixed(2));
+  g.append('rect').attr('x', 0).attr('width', W).attr('y', (r, i) => y(i) - rowH / 2).attr('height', rowH).style('fill', 'transparent')
+    .on('pointermove', (ev, r) => tip.show(ev, [r.model, `${r.family}`, `평균 ${r.avg.toFixed(3)}개`, `95% 구간 ${r.lo.toFixed(3)} ~ ${r.hi.toFixed(3)}`, `${r.n}회 시험`])).on('pointerleave', () => tip.hide());
+});
+dash.draw('modeltable', (tb) => {
+  const s = dash.data('models');
+  if (s.status !== 'ok') { tb.replaceChildren(); return; }
+  const rows = [...s.data].sort((a, b) => +b.avg_hits - +a.avg_hits);
+  tb.replaceChildren(...rows.map((r) => {
+    const tr = document.createElement('tr');
+    for (const [k, f, num] of [['model', (v) => v], ['family', (v) => v], ['avg_hits', (v) => (+v).toFixed(3), 1], ['ci_lo', (v) => (+v).toFixed(3), 1], ['ci_hi', (v) => (+v).toFixed(3), 1], ['hit3_pct', (v) => (+v).toFixed(1), 1], ['n', (v) => fmt(+v), 1]]) {
+      const td = document.createElement('td'); td.textContent = f(r[k]); if (num) td.className = 'num'; tr.append(td);
+    }
+    return tr;
+  }));
+});
+
+// 2차원 지도
+let embMethod = 'UMAP';
+for (const sel of document.querySelectorAll('#embmeth')) sel.addEventListener('change', () => { embMethod = sel.value; dash.draw('embreal'); dash.draw('embrand'); });
+function embChart(kind) {
+  return (el) => {
+    if (failed(el, ['embed'])) return;
+    const pts = dash.data('embed').data.filter((r) => r.method === embMethod && r.kind === kind).map((r) => ({ round: +r.round, x: +r.x, y: +r.y }));
+    el.replaceChildren();
+    const W = el.clientWidth, H = Math.max(240, Math.min(360, W * 0.8)), p = 10;
+    const all = dash.data('embed').data.filter((r) => r.method === embMethod);
+    const x = d3.scaleLinear().domain(d3.extent(all, (r) => +r.x)).range([p, W - p]);
+    const y = d3.scaleLinear().domain(d3.extent(all, (r) => +r.y)).range([H - p, p]);
+    const maxR = d3.max(pts, (r) => r.round) || 1;
+    const svg = d3.select(el).append('svg').attr('height', H).attr('role', 'img').attr('aria-label', `${embMethod}로 펼친 ${kind} ${pts.length}회`);
+    svg.append('rect').attr('width', W).attr('height', H).style('fill', 'none').style('stroke', 'var(--cds-chart-grid)');
+    svg.selectAll('circle').data(pts).join('circle').attr('cx', (r) => x(r.x)).attr('cy', (r) => y(r.y)).attr('r', 2.6)
+      .style('fill', dash.colors[kind === '실제' ? 0 : 1]).style('fill-opacity', (r) => 0.15 + 0.75 * (r.round / maxR));
+    const tip = tipper(el), dl = d3.Delaunay.from(pts, (r) => x(r.x), (r) => y(r.y));
+    svg.on('pointermove', (ev) => { const [mx, my] = d3.pointer(ev); const i = dl.find(mx, my); const r = pts[i]; if (!r) return; tip.show(ev, [`${r.round}회`, `${embMethod} (${r.x.toFixed(2)}, ${r.y.toFixed(2)})`]); }).on('pointerleave', () => tip.hide());
+  };
+}
+dash.draw('embreal', embChart('실제'));
+dash.draw('embrand', embChart('무작위'));
+
+// 막대·선 공통
+function axes(svg, x, y, W, H, m, xt, yfmt) {
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(xt).call((g) => g.select('.domain').style('stroke', 'var(--cds-chart-axis)'));
+  svg.append('g').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(4).tickFormat(yfmt).tickSize(-(W - m.l - m.r))).call((g) => { g.select('.domain').remove(); g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'); });
+}
+dash.draw('pcachart', (el) => {
+  if (failed(el, ['pca'])) return;
+  const rows = dash.data('pca').data.map((r) => ({ c: +r.component, a: +r.real_pct, b: +r.random_pct, f: +r.flat_pct }));
+  el.replaceChildren();
+  const W = el.clientWidth, H = 220, m = { l: 40, r: 12, t: 10, b: 26 };
+  const x = d3.scaleLinear().domain([1, 10]).range([m.l, W - m.r]);
+  const y = d3.scaleLinear().domain([0, Math.max(4, d3.max(rows, (r) => Math.max(r.a, r.b)) + 0.5)]).range([H - m.b, m.t]);
+  const svg = d3.select(el).append('svg').attr('height', H);
+  axes(svg, x, y, W, H, m, d3.axisBottom(x).ticks(10).tickFormat((d) => `${d}`), (d) => `${d}%`);
+  svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(rows[0].f)).attr('y2', y(rows[0].f)).style('stroke', 'var(--cds-chart-reference)').style('stroke-dasharray', '4 3');
+  [['a', 0], ['b', 1]].forEach(([k, ci]) => {
+    svg.append('path').datum(rows).attr('d', d3.line().x((r) => x(r.c)).y((r) => y(r[k]))).style('fill', 'none').style('stroke', dash.colors[ci]).style('stroke-width', 2);
+    svg.selectAll(null).data(rows).join('circle').attr('cx', (r) => x(r.c)).attr('cy', (r) => y(r[k])).attr('r', 4).style('fill', dash.colors[ci]).style('stroke', 'var(--color-panel)').style('stroke-width', 2);
+  });
+  const tip = tipper(el);
+  svg.append('rect').attr('x', m.l).attr('width', W - m.l - m.r).attr('y', m.t).attr('height', H - m.t - m.b).style('fill', 'transparent')
+    .on('pointermove', (ev) => { const c = Math.round(x.invert(d3.pointer(ev)[0])); const r = rows.find((q) => q.c === c); if (r) tip.show(ev, [`${c}번 성분`, `실제 ${r.a.toFixed(2)}%`, `무작위 ${r.b.toFixed(2)}%`, `구조 없을 때 ${r.f.toFixed(2)}%`]); }).on('pointerleave', () => tip.hide());
+});
+dash.draw('freqchart', (el) => {
+  if (failed(el, ['freq'])) return;
+  const rows = dash.data('freq').data.map((r) => ({ n: +r.number, c: +r.count, e: +r.expected }));
+  el.replaceChildren();
+  const W = el.clientWidth, H = 220, m = { l: 36, r: 8, t: 10, b: 26 };
+  const x = d3.scaleBand().domain(rows.map((r) => r.n)).range([m.l, W - m.r]).padding(0.15);
+  const y = d3.scaleLinear().domain([0, d3.max(rows, (r) => r.c) * 1.08]).range([H - m.b, m.t]);
+  const svg = d3.select(el).append('svg').attr('height', H);
+  axes(svg, x, y, W, H, m, d3.axisBottom(x).tickValues(rows.map((r) => r.n).filter((n) => n === 1 || n % 5 === 0)), d3.format(','));
+  const tip = tipper(el);
+  svg.selectAll('.b').data(rows).join('rect').attr('x', (r) => x(r.n)).attr('width', x.bandwidth()).attr('y', (r) => y(r.c)).attr('height', (r) => y(0) - y(r.c)).attr('rx', Math.min(2, x.bandwidth() / 3)).style('fill', dash.colors[0])
+    .on('pointermove', (ev, r) => tip.show(ev, [`${r.n}번`, `${fmt(r.c)}회 (기대값 ${r.e.toFixed(0)}회)`])).on('pointerleave', () => tip.hide());
+  svg.append('line').attr('x1', m.l).attr('x2', W - m.r).attr('y1', y(rows[0].e)).attr('y2', y(rows[0].e)).style('stroke', 'var(--cds-chart-reference)').style('stroke-width', 1.5).style('stroke-dasharray', '4 3');
+});
+function pairBars(id, keyF, labelF) {
+  return (el) => {
+    if (failed(el, [id])) return;
+    const rows = dash.data(id).data.map((r) => ({ k: keyF(r), a: +r.actual_pct, b: +r.theory_pct }));
+    el.replaceChildren();
+    const W = el.clientWidth, H = 220, m = { l: 36, r: 8, t: 10, b: 30 };
+    const x = d3.scaleBand().domain(rows.map((r) => r.k)).range([m.l, W - m.r]).padding(0.2);
+    const xi = d3.scaleBand().domain(['a', 'b']).range([0, x.bandwidth()]).padding(0.08);
+    const y = d3.scaleLinear().domain([0, d3.max(rows, (r) => Math.max(r.a, r.b)) * 1.1]).range([H - m.b, m.t]);
+    const svg = d3.select(el).append('svg').attr('height', H);
+    const ticks = rows.map((r) => r.k).filter((k, i) => W > 520 || rows.length < 9 || i % 2 === 0);
+    axes(svg, x, y, W, H, m, d3.axisBottom(x).tickValues(ticks).tickFormat(labelF), (d) => `${d}%`);
+    const tip = tipper(el);
+    const g = svg.selectAll('.g').data(rows).join('g').attr('transform', (r) => `translate(${x(r.k)},0)`);
+    [['a', 0], ['b', 1]].forEach(([k, ci]) => g.append('rect').attr('x', xi(k)).attr('width', xi.bandwidth()).attr('y', (r) => y(r[k])).attr('height', (r) => y(0) - y(r[k])).attr('rx', Math.min(3, xi.bandwidth() / 3)).style('fill', dash.colors[ci]));
+    g.append('rect').attr('width', x.bandwidth()).attr('y', m.t).attr('height', H - m.t - m.b).style('fill', 'transparent')
+      .on('pointermove', (ev, r) => tip.show(ev, [labelF(r.k), `실제 ${r.a.toFixed(2)}%`, `이론 ${r.b.toFixed(2)}%`])).on('pointerleave', () => tip.hide());
+  };
+}
+dash.draw('oechart', pairBars('oddeven', (r) => r.label, (k) => k.replace('홀', '').replace('짝', '')));
+dash.draw('sumchart', pairBars('sums', (r) => r.bin, (k) => k.split('~')[0]));
+
+function simpleTable(id, cols, sort) {
+  return (tb) => {
+    const s = dash.data(id);
+    if (s.status !== 'ok') { tb.replaceChildren(); return; }
+    const rows = sort ? [...s.data].sort(sort) : s.data;
+    tb.replaceChildren(...rows.map((r) => { const tr = document.createElement('tr'); for (const [k, f, num] of cols) { const td = document.createElement('td'); td.textContent = f(r[k]); if (num) td.className = 'num'; tr.append(td); } return tr; }));
+  };
+}
+dash.draw('consectable', simpleTable('consec', [['label', (v) => v], ['actual_pct', (v) => (+v).toFixed(1), 1], ['theory_pct', (v) => (+v).toFixed(1), 1]]));
+dash.draw('prizetable', simpleTable('prizes', [['rank', (v) => v], ['condition', (v) => v], ['one_in', (v) => fmt(+v), 1]]));
+dash.draw('anotable', simpleTable('anomaly', [['round', (v) => v], ['numbers', (v) => v], ['score', (v) => (+v).toFixed(3), 1], ['pct_rank', (v) => (+v).toFixed(1), 1]], (a, b) => +b.score - +a.score));
+
+const COND = ['모든 회차', '행 제거: 최근 300회만', '열 제거: 직전 1회만', '이상치 제거: 튀는 5% 뺌'];
+dash.draw('ablchart', (el) => {
+  if (failed(el, ['ablation'])) return;
+  const rows = dash.data('ablation').data.map((r) => ({ ...r, avg: +r.avg_hits, lo: +r.ci_lo, hi: +r.ci_hi }));
+  const models = [...new Set(rows.map((r) => r.model))];
+  el.replaceChildren();
+  const W = el.clientWidth, band = 58, H = models.length * band + 34;
+  const svg = d3.select(el).append('svg').attr('height', H);
+  const tmp = svg.append('g'); let lw = 0;
+  models.forEach((m) => { lw = Math.max(lw, tmp.append('text').text(m).node().getComputedTextLength()); }); tmp.remove();
+  const m = { l: lw + 14, r: 16, t: 6, b: 28 };
+  const x = d3.scaleLinear().domain([Math.min(0.55, d3.min(rows, (r) => r.lo) - 0.02), Math.max(1.05, d3.max(rows, (r) => r.hi) + 0.02)]).range([m.l, W - m.r]);
+  svg.append('g').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(W < 500 ? 4 : 8).tickSize(-(H - m.b - m.t))).call((g) => { g.select('.domain').remove(); g.selectAll('line').style('stroke', 'var(--cds-chart-grid)'); });
+  svg.append('line').attr('x1', x(0.8)).attr('x2', x(0.8)).attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--cds-chart-reference)').style('stroke-width', 1.5).style('stroke-dasharray', '4 3');
+  const tip = tipper(el);
+  models.forEach((md, i) => {
+    const y0 = m.t + i * band;
+    svg.append('text').attr('x', m.l - 10).attr('y', y0 + band / 2 + 4).attr('text-anchor', 'end').style('fill', 'var(--color-fg)').text(md);
+    COND.forEach((c, j) => {
+      const r = rows.find((q) => q.model === md && q.condition === c); if (!r) return;
+      const y = y0 + 10 + j * 11;
+      svg.append('line').attr('x1', x(r.lo)).attr('x2', x(r.hi)).attr('y1', y).attr('y2', y).style('stroke', dash.colors[j]).style('stroke-width', 2).style('stroke-linecap', 'round');
+      svg.append('circle').attr('cx', x(r.avg)).attr('cy', y).attr('r', 4).style('fill', dash.colors[j]).style('stroke', 'var(--color-panel)').style('stroke-width', 1.5);
+    });
+    svg.append('rect').attr('x', 0).attr('width', W).attr('y', y0).attr('height', band).style('fill', 'transparent')
+      .on('pointermove', (ev) => tip.show(ev, [md, ...COND.map((c) => { const r = rows.find((q) => q.model === md && q.condition === c); return r ? `${c}: ${r.avg.toFixed(3)} (${r.lo.toFixed(2)}~${r.hi.toFixed(2)})` : c; })])).on('pointerleave', () => tip.hide());
+  });
+});
+dash.draw('abltable', simpleTable('ablation', [['model', (v) => v], ['condition', (v) => v], ['avg_hits', (v) => (+v).toFixed(3), 1], ['ci_lo', (v) => (+v).toFixed(3), 1], ['ci_hi', (v) => (+v).toFixed(3), 1]]));
+dash.draw('picktable', simpleTable('pick30', [['set', (v) => v], ['numbers', (v) => v], ['target_round', (v) => `${v}회`, 1]], (a, b) => +a.set - +b.set));
+
+dash.calc('silbest', {
+  inputs: ['clustersil'], title: '최고 실루엣 점수', description: 'k-평균 군집 수 2~10 중 실제와 무작위 각각의 가장 높은 실루엣 점수',
+  fn: (sil) => [{ real: +d3.max(sil, (r) => +r.kmeans_real).toFixed(3), random: +d3.max(sil, (r) => +r.kmeans_random).toFixed(3) }],
+});
+dash.draw('silreal', one('silbest', 'real', (v) => (+v).toFixed(3)));
+dash.draw('silrand', one('silbest', 'random', (v) => (+v).toFixed(3)));
+const hdbOne = (kind) => (el) => { const s = dash.data('hdbsum'); const r = s.status === 'ok' ? s.data.find((x) => x.kind === kind) : null; el.textContent = r ? (+r.noise_pct).toFixed(1) : '—'; };
+dash.draw('hdbreal', hdbOne('실제'));
+dash.draw('hdbrand', hdbOne('무작위'));
+dash.draw('silchart', (el) => {
+  if (failed(el, ['clustersil'])) return;
+  const rows = dash.data('clustersil').data.map((r) => ({ k: +r.k, a: +r.kmeans_real, b: +r.kmeans_random, c: +r.agglo_real }));
+  el.replaceChildren();
+  const W = el.clientWidth, H = 240, m = { l: 44, r: 12, t: 10, b: 26 };
+  const x = d3.scaleLinear().domain([2, 10]).range([m.l, W - m.r]);
+  const y = d3.scaleLinear().domain([0, 0.1]).range([H - m.b, m.t]);
+  const svg = d3.select(el).append('svg').attr('height', H);
+  axes(svg, x, y, W, H, m, d3.axisBottom(x).ticks(9).tickFormat((d) => `${d}개`), d3.format('.2f'));
+  [['a', 0], ['b', 1], ['c', 2]].forEach(([k, ci]) => {
+    svg.append('path').datum(rows).attr('d', d3.line().x((r) => x(r.k)).y((r) => y(r[k]))).style('fill', 'none').style('stroke', dash.colors[ci]).style('stroke-width', 2);
+    svg.selectAll(null).data(rows).join('circle').attr('cx', (r) => x(r.k)).attr('cy', (r) => y(r[k])).attr('r', 3.5).style('fill', dash.colors[ci]).style('stroke', 'var(--color-panel)').style('stroke-width', 1.5);
+  });
+  const tip = tipper(el);
+  svg.append('rect').attr('x', m.l).attr('width', W - m.l - m.r).attr('y', m.t).attr('height', H - m.t - m.b).style('fill', 'transparent')
+    .on('pointermove', (ev) => { const k = Math.round(x.invert(d3.pointer(ev)[0])); const r = rows.find((q) => q.k === k); if (r) tip.show(ev, [`군집 ${k}개`, `실제 ${r.a.toFixed(3)}`, `무작위 ${r.b.toFixed(3)}`, `실제, 계층 군집 ${r.c.toFixed(3)}`]); }).on('pointerleave', () => tip.hide());
+});
+let clMethod = 'kmeans';
+for (const sel of document.querySelectorAll('#clmeth')) sel.addEventListener('change', () => {
+  clMethod = sel.value;
+  for (const lg of document.querySelectorAll('[data-legend-for]')) lg.hidden = lg.dataset.legendFor !== clMethod;
+  dash.draw('clmap');
+});
+dash.draw('clmap', (el) => {
+  if (failed(el, ['embed', 'clusterlab'])) return;
+  const lab = new Map(dash.data('clusterlab').data.map((r) => [+r.round, r]));
+  const pts = dash.data('embed').data.filter((r) => r.method === 'UMAP' && r.kind === '실제').map((r) => ({ round: +r.round, x: +r.x, y: +r.y, c: +(lab.get(+r.round)?.[clMethod] ?? 0) }));
+  el.replaceChildren();
+  const W = el.clientWidth, H = Math.max(240, Math.min(360, W * 0.8)), p = 10;
+  const x = d3.scaleLinear().domain(d3.extent(pts, (r) => r.x)).range([p, W - p]);
+  const y = d3.scaleLinear().domain(d3.extent(pts, (r) => r.y)).range([H - p, p]);
+  const col = (r) => clMethod === 'kmeans' ? dash.colors[r.c - 1] : (r.c > 0 ? dash.colors[0] : 'var(--cds-chart-muted)');
+  const svg = d3.select(el).append('svg').attr('height', H);
+  svg.append('rect').attr('width', W).attr('height', H).style('fill', 'none').style('stroke', 'var(--cds-chart-grid)');
+  svg.selectAll('circle').data(pts).join('circle').attr('cx', (r) => x(r.x)).attr('cy', (r) => y(r.y)).attr('r', 2.6).style('fill', col).style('fill-opacity', 0.8);
+  const tip = tipper(el), dl = d3.Delaunay.from(pts, (r) => x(r.x), (r) => y(r.y));
+  svg.on('pointermove', (ev) => { const [mx, my] = d3.pointer(ev); const r = pts[dl.find(mx, my)]; if (r) tip.show(ev, [`${r.round}회`, r.c > 0 ? `군집 ${r.c}` : '군집 없음(잡음)']); }).on('pointerleave', () => tip.hide());
+});
+dash.draw('cltable', simpleTable('clusterprof', [['cluster', (v) => v], ['size', (v) => fmt(+v), 1], ['top_numbers', (v) => v], ['top_share_pct', (v) => (+v).toFixed(1), 1], ['avg_sum', (v) => (+v).toFixed(1), 1], ['low_share_pct', (v) => (+v).toFixed(1), 1]]));
+
+dash.draw('eratable', simpleTable('era', [['window', (v) => v], ['segments', (v) => v, 1], ['sig_segments', (v) => `${v}개`, 1], ['random_avg', (v) => `${(+v).toFixed(1)}개`, 1], ['homog_p', (v) => (+v).toFixed(3), 1]]));
+dash.draw('mctable', simpleTable('mc', [['strategy', (v) => v], ['avg_hits', (v) => (+v).toFixed(4), 1], ['hit3_pct', (v) => (+v).toFixed(2), 1], ['hit4_pct', (v) => (+v).toFixed(3), 1]]));
+dash.draw('nexttable', simpleTable('nextpick', [['model', (v) => v], ['numbers', (v) => v], ['target_round', (v) => `${v}회`, 1]]));
+dash.draw('unptable', simpleTable('unpop30', [['set', (v) => v], ['numbers', (v) => v]], (a, b) => +a.set - +b.set));
+</script>
+
+<p class="foot">데이터: 1~1255회 당첨번호 · 계산 코드는 <a href="code/">code/</a>, 데이터는 <a href="data/">data/</a> 폴더 · 참고번호 30세트 페이지는 <a href="index.html">index.html</a></p>
+</div></body></html>
