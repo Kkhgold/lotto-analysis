@@ -17,17 +17,22 @@
 @media (prefers-color-scheme:dark){.warn{background:#3a2a14;color:#ffb86b}}
 @media (max-width:380px){.b{width:32px;height:32px;font-size:13px}}
 </style></head><body><div class="w">
-<h1>🎱 로또 1256회 참고번호 30세트</h1>
+<h1>🎱 로또 1256회 참고번호</h1>
 <p class="mut">AI 앙상블(비지도·딥러닝·Tree 모델) 확률로 뽑은 번호 · 공 색은 실제 로또 색 구간(1~10 노랑, 11~20 파랑, 21~30 빨강, 31~40 회색, 41~45 초록)</p>
 <div class="warn">⚠️ 로또는 매 회 완전 무작위라 어떤 모델로 뽑아도 1등 확률은 1/8,145,060으로 같습니다. 재미로만 보세요.</div>
-<div class="card"><h2>30세트</h2><div id="list"></div></div>
+<div class="card"><h2>최종 5세트 (한 장)</h2><div id="top5"></div><p class="mut">30세트 중 남들이 많이 고르는 패턴(생일 번호만, 3연속, 등차, 한 구간 몰림)이 없는 조합에서, 번호가 덜 겹치게 5개를 골랐어요. 당첨 확률은 같지만 1등이 되면 나눠 받을 사람이 적을 가능성이 커요.</p></div>
+<div class="card"><h2>전체 30세트</h2><div id="list"></div></div>
 <div class="card"><h2>30세트에 많이 나온 번호</h2><div class="freq" id="freq"></div><p class="mut">숫자 아래는 30세트 중 등장 횟수입니다.</p></div>
-<p class="mut">분석 코드와 자료는 이 저장소에 올라올 예정입니다: <a href="https://github.com/Kkhgold/lotto-analysis">github.com/Kkhgold/lotto-analysis</a></p>
+<p class="mut">AI 분석 리포트(비지도학습·군집화·머신러닝·딥러닝): <a href="analysis.html">analysis.html</a> · 코드와 데이터: <a href="https://github.com/Kkhgold/lotto-analysis">github.com/Kkhgold/lotto-analysis</a></p>
 </div><script>
 var S=[[1, 2, 4, 5, 21, 30], [1, 3, 6, 14, 28, 29], [1, 4, 22, 30, 40, 43], [1, 6, 25, 31, 42, 43], [1, 16, 17, 30, 31, 38], [2, 3, 5, 12, 15, 30], [2, 10, 27, 39, 43, 44], [2, 22, 29, 33, 38, 42], [3, 6, 20, 23, 25, 36], [3, 12, 17, 24, 32, 39], [4, 6, 10, 23, 24, 32], [4, 12, 28, 35, 42, 45], [5, 7, 26, 28, 35, 37], [5, 12, 16, 21, 35, 45], [6, 9, 11, 22, 30, 37], [6, 13, 22, 30, 32, 39], [6, 15, 17, 29, 30, 35], [6, 15, 29, 32, 35, 43], [6, 29, 30, 39, 42, 43], [7, 8, 15, 29, 31, 38], [8, 12, 32, 35, 36, 44], [8, 20, 23, 29, 38, 43], [8, 24, 25, 28, 42, 43], [10, 12, 16, 18, 25, 31], [12, 14, 30, 31, 33, 44], [13, 20, 23, 24, 30, 40], [15, 22, 27, 31, 38, 43], [19, 24, 27, 38, 40, 42], [28, 29, 30, 39, 42, 44], [29, 30, 31, 38, 39, 42]];
 function c(n){return n<=10?'c1':n<=20?'c2':n<=30?'c3':n<=40?'c4':'c5'}
 var h='';for(var i=0;i<S.length;i++){h+='<div class="row"><span class="n">'+(i+1)+'</span>';for(var j=0;j<6;j++)h+='<span class="b '+c(S[i][j])+'">'+S[i][j]+'</span>';h+='<button class="cp" data-i="'+i+'">복사</button></div>'}
 document.getElementById('list').innerHTML=h;
+var T=[[1,4,22,30,40,43],[5,12,16,21,35,45],[8,20,23,29,38,43],[3,12,17,24,32,39],[5,7,26,28,35,37]],L='ABCDE',g='';
+for(var i=0;i<T.length;i++){g+='<div class="row"><span class="n">'+L[i]+'</span>';for(var j=0;j<6;j++)g+='<span class="b '+c(T[i][j])+'">'+T[i][j]+'</span>';g+='<button class="cp" data-t="'+T[i].join(' ')+'">복사</button></div>'}
+var t5=document.getElementById('top5');t5.innerHTML=g;
+t5.onclick=function(e){var t=e.target.getAttribute('data-t');if(!t)return;try{navigator.clipboard.writeText(t);e.target.textContent='✓';}catch(x){prompt('복사',t)}};
 document.getElementById('list').onclick=function(e){var i=e.target.getAttribute('data-i');if(i===null)return;var t=S[+i].join(' ');
  try{navigator.clipboard.writeText(t);e.target.textContent='✓';}catch(x){prompt('복사',t)}};
 var f={};S.forEach(function(s){s.forEach(function(n){f[n]=(f[n]||0)+1})});
